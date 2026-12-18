@@ -612,3 +612,26 @@ end
     insertvar!(y, "lotus", 1957)
     @test_throws ArgumentError x .+ y
 end
+
+@testset "All-colon slice of IndexedVarArray around the cache cutoff" begin
+    # The index cache is used from 100 entries on; an all-colon slice must not
+    # use it (it has no cache position).
+    for n in (98, 99, 100, 101, 250)
+        m = Model()
+        @variable(m, x[i=1:n, j=1:2]; container = IndexedVarArray)
+        for i in 1:n
+            insertvar!(x, i, 1)
+        end
+        @test length(x[:, :]) == n
+        @test Set(keys(x[:, :])) == Set((i, 1) for i in 1:n)
+        @test length(x[:, 1]) == n   # cached path (for n >= 100) still works
+        @test length(x[:, 2]) == 0
+        @test sum(x[:, :]) == sum(x[i, 1] for i in 1:n)
+        @variable(m, y[i=1:n, j=1:2, k=1:2]; container = IndexedVarArray)
+        for i in 1:n
+            insertvar!(y, i, 1, 2)
+        end
+        @test length(y[:, :, :]) == n
+        @test length(y[:, 1, :]) == n
+    end
+end
