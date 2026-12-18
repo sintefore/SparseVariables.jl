@@ -157,8 +157,15 @@ scan for small arrays.  Default: `100`.
 """
 set_cache_cutoff!(n::Int) = (global _CACHE_CUTOFF = n; nothing)
 
+# Cacheable: only colons and fixed values, and at least one fixed value. An
+# all-colon pattern matches every key; its cache position would be 0 (see
+# `_get_cache_index`), outside the cache vector.
 @generated function _is_cacheable_pattern(::Type{P}) where {P<:Tuple}
-    return :($(all(t == Colon || isfixed(t) for t in fieldtypes(P))))
+    fts = fieldtypes(P)
+    cacheable =
+        all(t == Colon || isfixed(t) for t in fts) &&
+        any(t != Colon for t in fts)
+    return :($cacheable)
 end
 
 function _select_cached(
