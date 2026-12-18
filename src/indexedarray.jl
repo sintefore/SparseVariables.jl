@@ -74,6 +74,23 @@ function unsafe_insertvar!(var::IndexedVarArray{V,N,T}, index...) where {V,N,T}
     return insertvar!(var, UnsafeInsert(), index...)
 end
 
+"""
+    unsafe_insertvars!(var::IndexedVarArray{V,N,T}, indices)
+
+Insert a new variable for each index tuple in `indices` at once, without checking if the
+indices are valid or already assigned, as [`unsafe_insertvar!`](@ref) does for one. The
+variables are made in the order of `indices` and added in one step, which is faster than
+inserting them one by one. Returns `var`.
+
+An index that is already in `var` gets a new variable, as with `unsafe_insertvar!`. An index
+that occurs twice in `indices` throws an `IndexError` (after the variables are made).
+"""
+function unsafe_insertvars!(var::IndexedVarArray{V,N,T}, indices) where {V,N,T}
+    merge!(var.data, Dictionary{T,V}(indices, [var.f(i...) for i in indices]))
+    clear_cache!(var)
+    return var
+end
+
 function build_cache!(cache, pat, sa::IndexedVarArray{V,N,T}) where {V,N,T}
     if isempty(cache)
         for v in keys(sa)

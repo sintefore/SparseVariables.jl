@@ -612,3 +612,37 @@ end
     insertvar!(y, "lotus", 1957)
     @test_throws ArgumentError x .+ y
 end
+
+@testset "Bulk insertion with unsafe_insertvars!" begin
+    keys3 = [(i, (3i) % 7 + 1, (5i) % 11 + 1) for i in 1:150]
+    m = Model()
+    @variable(m, x[i=1:150, j=1:7, k=1:11]; container = IndexedVarArray)
+    @variable(m, y[i=1:150, j=1:7, k=1:11]; container = IndexedVarArray)
+    for k in keys3
+        unsafe_insertvar!(x, k...)
+    end
+    @test unsafe_insertvars!(y, keys3) === y
+    @test collect(keys(y)) == collect(keys(x)) == keys3
+    @test num_variables(m) == 2 * length(keys3)
+    @test y[keys3[1]...] isa VariableRef
+    @test name(y[keys3[1]...]) == "y[1,4,6]"
+
+    # The cache (used from 100 entries) is cleared: slices see the new entries
+    @test length(y[:, 4, :]) == count(k -> k[2] == 4, keys3)
+    more = [(i, 4, 1) for i in 1:150 if !((i, 4, 1) in keys3)]
+    unsafe_insertvars!(y, more)
+    @test length(y[:, 4, :]) == count(k -> k[2] == 4, keys3) + length(more)
+    @test length(y) == length(keys3) + length(more)
+
+    # An index already there gets a new variable, as with unsafe_insertvar!
+    old = y[keys3[1]...]
+    unsafe_insertvars!(y, keys3[1:1])
+    @test y[keys3[1]...] != old
+    @test length(y) == length(keys3) + length(more)
+
+    # Twice in the same call: an error
+    @test_throws Dictionaries.IndexError unsafe_insertvars!(
+        y,
+        [(1, 1, 1), (1, 1, 1)],
+    )
+end
