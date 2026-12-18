@@ -56,7 +56,7 @@ struct SparseArraySlice{P<:AbstractSparseArray,V,NF,MT<:Tuple} <:
        AbstractSparseArray{V,NF}
     parent::P
     mask::MT
-    _cache::Ref{Any}
+    _cache::Base.RefValue{Any}  # concrete (`Ref{Any}` is abstract)
     function SparseArraySlice{P,V,NF,MT}(parent::P, mask::MT) where {P,V,NF,MT}
         return new{P,V,NF,MT}(parent, mask, Ref{Any}(nothing))
     end
@@ -243,14 +243,14 @@ end
 
 function Base.summary(io::IO, v::SparseArraySlice)
     num_entries = length(v)
-    return print(
+    print(
         io,
         "SparseArraySlice with ",
         num_entries,
         isone(num_entries) ? " entry" : " entries",
         " matching ",
-        v.mask,
     )
+    return _show_key(io, v.mask)
 end
 
 function Base.show(io::IO, ::MIME"text/plain", v::SparseArraySlice)
@@ -258,14 +258,9 @@ function Base.show(io::IO, ::MIME"text/plain", v::SparseArraySlice)
     if !iszero(length(v))
         println(io, ":")
         entries = pairs(v)
-        if length(entries) > 20
-            show(io, first(entries, 10))
-            print(io, "\n ⋮\n")
-            show(io, last(entries, 10))
-        else
-            show(io, entries)
-        end
+        _show_entries(io, entries, length(entries), true, '[', " => ", ']')
     end
+    return
 end
 
 Base.show(io::IO, v::SparseArraySlice) = summary(io, v)

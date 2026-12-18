@@ -628,3 +628,42 @@ end
     insertvar!(y, "lotus", 1957)
     @test_throws ArgumentError x .+ y
 end
+
+@testset "show" begin
+    m = Model()
+    @variable(m, y[c=["a", "b"], t=1:30]; container = IndexedVarArray)
+    for t in 1:3
+        insertvar!(y, "a", t)
+    end
+    s = "{(\"a\", 1) = y[a,1], (\"a\", 2) = y[a,2], (\"a\", 3) = y[a,3]}"
+    @test sprint(show, y) == s
+    @test sprint(print, y) == s
+    @test sprint(show, MIME("text/plain"), y) ==
+          "IndexedVarArray{VariableRef, 2, Tuple{String, $Int}} with 3 " *
+          "entries:\n" *
+          s
+    @test sprint(show, MIME("text/plain"), y["a", :]) ==
+          "SparseArraySlice with 3 entries matching (\"a\", Colon()):\n" *
+          "[(1,) => y[a,1], (2,) => y[a,2], (3,) => y[a,3]]"
+    @test sprint(show, y[:, isodd]) ==
+          "SparseArraySlice with 2 entries matching (Colon(), isodd)"
+    # Symbol keys and an empty array
+    sy = SparseArray(Dict((:x, 1) => 1.0))
+    @test sprint(show, sy) == "{(:x, 1) = 1.0}"
+    @test sprint(show, SparseArray{Int,1,Tuple{Int}}()) == "{}"
+    @test sprint(show, MIME("text/plain"), SparseArray{Int,1,Tuple{Int}}()) ==
+          "SparseArray{$Int, 1, Tuple{$Int}} with 0 entries"
+    # More than 20 entries: the first and last 10 in text/plain
+    sa = SparseArray(Dictionary([(k,) for k in 1:25], collect(1:25)))
+    str = sprint(show, MIME("text/plain"), sa)
+    @test endswith(
+        str,
+        "entries:\n{" *
+        join(("($k,) = $k" for k in 1:10), ", ") *
+        "}\n ⋮\n{" *
+        join(("($k,) = $k" for k in 16:25), ", ") *
+        "}",
+    )
+    @test sprint(show, sa) ==
+          "{" * join(("($k,) = $k" for k in 1:25), ", ") * "}"
+end
