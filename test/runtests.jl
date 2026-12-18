@@ -635,3 +635,29 @@ end
         @test length(y[:, 1, :]) == n
     end
 end
+
+@testset "All-colon slice of IndexedVarArray with the cache forced" begin
+    # From #51 (Truls Flatberg): cutoff 0 sends every selection to the cache
+    # path, so a small array covers it
+    (; cars, year, car_cost) = testdata1(false)
+    m = Model()
+    @variable(m, x[c=cars, y=year]; container = IndexedVarArray)
+    for k in keys(car_cost)
+        insertvar!(x, k...)
+    end
+    n = length(x)
+    old_cutoff = SV._CACHE_CUTOFF
+    try
+        SV.set_cache_cutoff!(0)
+        @test length(SV.select(x, :, :)) == n
+        sl = x[:, :]
+        @test sl isa SparseArraySlice
+        @test length(sl) == n
+        @test sum(sl) isa AffExpr
+        @test length(slice(x, :, :)) == n
+        @test length(SV.select(x, "ford", :)) == 2
+        @test length(SV.select(x, :, 2001)) == 2
+    finally
+        SV.set_cache_cutoff!(old_cutoff)
+    end
+end
