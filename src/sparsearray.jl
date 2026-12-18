@@ -35,11 +35,14 @@ end
 
 Base.keys(sa::AbstractSparseArray) = keys(_data(sa))
 
+# The type shown in `summary` (and so in a `BoundsError`).
+_summary_type(sa::AbstractSparseArray) = typeof(sa)
+
 function Base.summary(io::IO, sa::AbstractSparseArray)
     num_entries = length(sa)
     return print(
         io,
-        typeof(sa),
+        _summary_type(sa),
         " with ",
         num_entries,
         isone(num_entries) ? " entry" : " entries",

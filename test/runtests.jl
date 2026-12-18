@@ -52,7 +52,7 @@ end
         car_vars[maker=cars, year=years, color=colors, kms=kms];
         container = IndexedVarArray
     )
-    @test typeof(car_vars) ==
+    @test typeof(car_vars) <:
           IndexedVarArray{VariableRef,4,Tuple{String,Int,String,Int}}
 
     for c in indices
@@ -123,13 +123,13 @@ end
         insertvar!(y, c, i)
     end
 
-    @test typeof(y) == IndexedVarArray{VariableRef,2,Tuple{String,Int}}
+    @test typeof(y) <: IndexedVarArray{VariableRef,2,Tuple{String,Int}}
 
     @variable(m, w[c=cars, i=years], Bin; container = IndexedVarArray)
     for (c, i) in collect(keys(car_cost))
         insertvar!(w, c, i)
     end
-    @test typeof(w) == IndexedVarArray{VariableRef,2,Tuple{String,Int}}
+    @test typeof(w) <: IndexedVarArray{VariableRef,2,Tuple{String,Int}}
     @test count(JuMP.is_binary(w[c, i]) for (c, i) in SV.select(w, "bmw", :)) ==
           2
 
@@ -181,6 +181,22 @@ end
     end
     @test_throws BoundsError insertvar!(z, "lotus", 2001)
     @test_throws BoundsError insertvar!(z, "bmw", 1957)
+    @test_throws BoundsError insertvar!(z, "bmw")
+    # Messages are unchanged
+    err = try
+        insertvar!(z, "bmw", 2001)
+    catch e
+        e
+    end
+    @test err isa ErrorException
+    @test sprint(showerror, err) == "(\"bmw\", 2001) already defined for array"
+    @test startswith(
+        sprint(summary, z),
+        "IndexedVarArray{VariableRef, 2, Tuple{String, $Int}} with ",
+    )
+    # Slices of an IndexedVarArray have concrete value types
+    @test eltype(values(z["bmw", :])) == VariableRef
+    @test eltype(last.(pairs(z["bmw", :]))) == VariableRef
 
     # Slicing and lookup
     @test length(z["bmw", :]) == 2

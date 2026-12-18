@@ -66,6 +66,13 @@ function _select_gen(a, pattern)
     return filter(x -> _select_generated(pattern, x), a)
 end
 
+# As `collect(T, _select_gen(a, pattern))`, without the intermediate `Indices`
+# (its insertion error message prints the key, which `--trim` cannot compile for
+# every key type).
+function _select_keys(::Type{T}, a, pattern) where {T}
+    return T[x for x in a if _select_generated(pattern, x)]
+end
+
 """
     _select_gen_perm(a, pattern, perm)
 Filter iterable `data` byt tuple `pattern` by row using generated function that permutes the sequence of
