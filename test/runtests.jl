@@ -667,3 +667,18 @@ end
     @test sprint(show, sa) ==
           "{" * join(("($k,) = $k" for k in 1:25), ", ") * "}"
 end
+
+@testset "select on a Dictionary and with a run-time permutation" begin
+    ks = [(isodd(k) ? "lotus" : "bmw", 1950 + k) for k in 1:20]
+    d = Dictionary(ks, collect(1:20))
+    @test SV.select(d, ("bmw", :)) == getindices(d, Indices(ks[2:2:20]))
+    @test SV.select(d, ("bmw", :)) isa Dictionary{Tuple{String,Int},Int}
+    @test SV.select(keys(d), (:, >(1965))) == Indices(ks[16:20])
+    for perm in ((1, 2), (2, 1))
+        p = Base.inferencebarrier(perm)   # a run-time value
+        @test SV.select(ks, ("lotus", <(1960)), p) ==
+              SV.select(ks, ("lotus", <(1960)))
+    end
+    @test SV.permfromnames((a = 1, b = 2, c = 3), (:c,)) == (3, 1, 2)
+    @test SV.permfromnames((a = 1, b = 2, c = 3), [:b, :a]) == (2, 1, 3)
+end
