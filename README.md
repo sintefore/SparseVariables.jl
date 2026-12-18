@@ -46,7 +46,7 @@ car_cost = Dict(
 @variable(m, y[car=cars, year=years]; container=IndexedVarArray)
 @variable(m, z[car=cars, year=years]; container=IndexedVarArray)
 # Dynamic creation of variables
-for (cr, yr) in keys(car_cost)
+for (cr, yr) in sort(collect(keys(car_cost)))   # (in a fixed order)
     insertvar!(y, cr, yr)
 end
 
