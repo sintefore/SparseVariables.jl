@@ -27,7 +27,7 @@ car_cost = SparseArray(Dict(
 @variable(m, y[car=cars, year=years]; container=IndexedVarArray)
 @variable(m, z[car=cars, year=years]; container=IndexedVarArray)
 # Dynamic creation of variables
-for (cr, yr) in keys(car_cost)
+for (cr, yr) in sort(collect(keys(car_cost)))   # (in a fixed order)
     insertvar!(y, cr, yr)
 end
 
@@ -97,9 +97,9 @@ DataFrame(tab)
      │ String  Int64  Float64
 ─────┼────────────────────────
    1 │ bmw      2001      1.5
-   2 │ ford     2001      0.0
+   2 │ bmw      2002      1.0
    3 │ ford     2000      3.0
-   4 │ bmw      2002      1.0
+   4 │ ford     2001      0.0
 ```
 
 The results may also be pretty-printed in the terminal using `PrettyTables`:
@@ -115,8 +115,8 @@ pretty_table(tab)
 │ String │ Int64 │ Float64 │
 ├────────┼───────┼─────────┤
 │    bmw │  2001 │     1.5 │
-│   ford │  2001 │     0.0 │
-│   ford │  2000 │     3.0 │
 │    bmw │  2002 │     1.0 │
+│   ford │  2000 │     3.0 │
+│   ford │  2001 │     0.0 │
 └────────┴───────┴─────────┘
 ```

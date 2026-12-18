@@ -56,7 +56,7 @@ struct SparseArraySlice{P<:AbstractSparseArray,V,NF,MT<:Tuple} <:
        AbstractSparseArray{V,NF}
     parent::P
     mask::MT
-    _cache::Ref{Any}
+    _cache::Base.RefValue{Any}  # concrete (`Ref{Any}` is abstract)
     function SparseArraySlice{P,V,NF,MT}(parent::P, mask::MT) where {P,V,NF,MT}
         return new{P,V,NF,MT}(parent, mask, Ref{Any}(nothing))
     end
@@ -124,10 +124,16 @@ function _view_matching_keys(v::SparseArraySlice{P,V,NF,MT}) where {P,V,NF,MT}
     cached = v._cache[]
     cached !== nothing && return cached::Vector{_keytype(P)}
     T = _keytype(P)
-    keys_vec = collect(T, _select_gen(keys(_data(v.parent)), v.mask))
+    keys_vec = _select_keys(T, keys(_data(v.parent)), v.mask)
     v._cache[] = keys_vec
     return keys_vec
 end
+
+# Value of a key `k` of the parent that matches the slice (so `k` is in the
+# parent). Specialised for `IndexedVarArray`, where `getindex` also allows for a
+# missing key and returns an `AffExpr` zero: a `Union` that makes `pairs`,
+# `values` and `sum` of a slice not type-stable.
+_parent_value(p::AbstractSparseArray, k) = p[k]
 
 # Iterator traits
 Base.IteratorSize(::Type{<:SparseArraySlice}) = Base.HasLength()
@@ -138,13 +144,13 @@ Base.eltype(::Type{<:SparseArraySlice{P,V}}) where {P,V} = V
 function Base.iterate(v::SparseArraySlice)
     matching = _view_matching_keys(v)
     isempty(matching) && return nothing
-    return (v.parent[matching[1]], (matching, 2))
+    return (_parent_value(v.parent, matching[1]), (matching, 2))
 end
 
 function Base.iterate(v::SparseArraySlice, state::Tuple{Vector,Int})
     matching, pos = state
     pos > length(matching) && return nothing
-    return (v.parent[matching[pos]], (matching, pos + 1))
+    return (_parent_value(v.parent, matching[pos]), (matching, pos + 1))
 end
 
 # getindex by FT tuple: v[(f, c)]
@@ -209,12 +215,17 @@ function Base.keys(v::SparseArraySlice{P,V,NF,MT}) where {P,V,NF,MT}
     return [_project_free(k, MT) for k in _view_matching_keys(v)]
 end
 
-Base.values(v::SparseArraySlice) = [v.parent[k] for k in _view_matching_keys(v)]
+function Base.values(v::SparseArraySlice)
+    return [_parent_value(v.parent, k) for k in _view_matching_keys(v)]
+end
 
 Base.eachindex(v::SparseArraySlice) = keys(v)
 
 function Base.pairs(v::SparseArraySlice{P,V,NF,MT}) where {P,V,NF,MT}
-    return [_project_free(k, MT) => v.parent[k] for k in _view_matching_keys(v)]
+    return [
+        _project_free(k, MT) => _parent_value(v.parent, k) for
+        k in _view_matching_keys(v)
+    ]
 end
 
 function Base.firstindex(v::SparseArraySlice{P,V,NF,MT}, d) where {P,V,NF,MT}
@@ -227,19 +238,19 @@ end
 function Base.sum(v::SparseArraySlice{P,V}) where {P,V}
     ks = _view_matching_keys(v)
     isempty(ks) && return zero(V)
-    return sum(v.parent[k] for k in ks)
+    return sum(_parent_value(v.parent, k) for k in ks)
 end
 
 function Base.summary(io::IO, v::SparseArraySlice)
     num_entries = length(v)
-    return print(
+    print(
         io,
         "SparseArraySlice with ",
         num_entries,
         isone(num_entries) ? " entry" : " entries",
         " matching ",
-        v.mask,
     )
+    return _show_key(io, v.mask)
 end
 
 function Base.show(io::IO, ::MIME"text/plain", v::SparseArraySlice)
@@ -247,14 +258,9 @@ function Base.show(io::IO, ::MIME"text/plain", v::SparseArraySlice)
     if !iszero(length(v))
         println(io, ":")
         entries = pairs(v)
-        if length(entries) > 20
-            show(io, first(entries, 10))
-            print(io, "\n ⋮\n")
-            show(io, last(entries, 10))
-        else
-            show(io, entries)
-        end
+        _show_entries(io, entries, length(entries), true, '[', " => ", ']')
     end
+    return
 end
 
 Base.show(io::IO, v::SparseArraySlice) = summary(io, v)
