@@ -646,3 +646,52 @@ end
         [(1, 1, 1), (1, 1, 1)],
     )
 end
+
+@testset "All-colon slice of IndexedVarArray around the cache cutoff" begin
+    # The index cache is used from 100 entries on; an all-colon slice must not
+    # use it (it has no cache position).
+    for n in (98, 99, 100, 101, 250)
+        m = Model()
+        @variable(m, x[i=1:n, j=1:2]; container = IndexedVarArray)
+        for i in 1:n
+            insertvar!(x, i, 1)
+        end
+        @test length(x[:, :]) == n
+        @test Set(keys(x[:, :])) == Set((i, 1) for i in 1:n)
+        @test length(x[:, 1]) == n   # cached path (for n >= 100) still works
+        @test length(x[:, 2]) == 0
+        @test sum(x[:, :]) == sum(x[i, 1] for i in 1:n)
+        @variable(m, y[i=1:n, j=1:2, k=1:2]; container = IndexedVarArray)
+        for i in 1:n
+            insertvar!(y, i, 1, 2)
+        end
+        @test length(y[:, :, :]) == n
+        @test length(y[:, 1, :]) == n
+    end
+end
+
+@testset "All-colon slice of IndexedVarArray with the cache forced" begin
+    # From #51 (Truls Flatberg): cutoff 0 sends every selection to the cache
+    # path, so a small array covers it
+    (; cars, year, car_cost) = testdata1(false)
+    m = Model()
+    @variable(m, x[c=cars, y=year]; container = IndexedVarArray)
+    for k in keys(car_cost)
+        insertvar!(x, k...)
+    end
+    n = length(x)
+    old_cutoff = SV._CACHE_CUTOFF
+    try
+        SV.set_cache_cutoff!(0)
+        @test length(SV.select(x, :, :)) == n
+        sl = x[:, :]
+        @test sl isa SparseArraySlice
+        @test length(sl) == n
+        @test sum(sl) isa AffExpr
+        @test length(slice(x, :, :)) == n
+        @test length(SV.select(x, "ford", :)) == 2
+        @test length(SV.select(x, :, 2001)) == 2
+    finally
+        SV.set_cache_cutoff!(old_cutoff)
+    end
+end
