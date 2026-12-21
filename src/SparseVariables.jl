@@ -18,6 +18,7 @@ export SparseArraySlice
 export slice
 export insertvar!
 export unsafe_insertvar!
+export unsafe_insertvars!
 export SafeInsert, UnsafeInsert
 export set_cache_cutoff!
 
