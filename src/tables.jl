@@ -26,13 +26,13 @@ function JuMP.Containers.rowtable(
     x::IndexedVarArray,
     col_header::Symbol,
 )
-    header = Symbol[k for k in keys(x.index_names)]
+    header = Symbol[getfield(x, :names)...]
     push!(header, col_header)
     return JuMP.Containers.rowtable(f, x; header = header)
 end
 
 function JuMP.Containers.rowtable(f::Function, x::IndexedVarArray)
-    header = Symbol[k for k in keys(x.index_names)]
+    header = Symbol[getfield(x, :names)...]
     push!(header, Symbol(f))
     return JuMP.Containers.rowtable(f, x; header = header)
 end

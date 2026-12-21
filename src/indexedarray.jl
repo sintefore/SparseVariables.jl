@@ -12,19 +12,40 @@ struct IndexedVarArray{V<:AbstractVariableRef,N,T,F,S<:Tuple} <:
        AbstractSparseArray{V,N}
     f::F
     data::Dictionary{T,V}
-    # The names are only known at run time (from the macro), so they are not
-    # part of the array's type; the index sets are.
-    index_names::NamedTuple{<:Any,S}
+    # The names of the indices and the index sets. The names are only known at
+    # run time (from the macro), so they are kept as values: the property
+    # `index_names`, a `NamedTuple` of the index sets, is only made when it is
+    # read (a type made at run time, which static builds avoid).
+    names::NTuple{N,Symbol}
+    index_sets::S
     index_cache::Vector{Dictionary}
 end
 
 function IndexedVarArray{V,N,T}(
     f::F,
     data::Dictionary{T,V},
-    index_names::NamedTuple{<:Any,S},
+    index_names::NamedTuple{K,S},
     index_cache::Vector{Dictionary},
-) where {V,N,T,F,S}
-    return IndexedVarArray{V,N,T,F,S}(f, data, index_names, index_cache)
+) where {V,N,T,F,K,S}
+    return IndexedVarArray{V,N,T,F,S}(
+        f,
+        data,
+        K,
+        values(index_names),
+        index_cache,
+    )
+end
+
+# `index_names` is the `NamedTuple` of the index sets, as before the names and
+# sets were stored separately.
+function Base.getproperty(var::IndexedVarArray, s::Symbol)
+    s === :index_names &&
+        return NamedTuple{getfield(var, :names)}(getfield(var, :index_sets))
+    return getfield(var, s)
+end
+function Base.propertynames(var::IndexedVarArray, private::Bool = false)
+    return private ? (fieldnames(typeof(var))..., :index_names) :
+           (:f, :data, :index_names, :index_cache)
 end
 
 struct SafeInsert end
@@ -42,11 +63,18 @@ already_defined(var, index) = haskey(_data(var), index)
 
 valid_index(var, index) = _all_in(index, _index_sets(var))
 
-# The index sets as a tuple (`Tuple(index_names)` is not inferred, the names
-# being unknown).
-function _index_sets(var::IndexedVarArray{V,N,T,F,S}) where {V,N,T,F,S}
-    return ntuple(i -> getfield(var.index_names, i), Val(N))::S
+# The index sets as a tuple
+_index_sets(var::IndexedVarArray) = getfield(var, :index_sets)
+
+# The index set `d` (a position or a name)
+_index_set(var::IndexedVarArray, d::Integer) = _index_sets(var)[d]
+function _index_set(var::IndexedVarArray, d::Symbol)
+    for (i, name) in enumerate(getfield(var, :names))
+        name === d && return _index_sets(var)[i]
+    end
+    return var.index_names[d]  # not a name: the error of the `NamedTuple`
 end
+_index_set(var::IndexedVarArray, d) = var.index_names[d]
 
 # Recursion over the tuples, so that each `∈` is called on concrete types.
 _all_in(::Tuple{}, ::Tuple{}) = true
@@ -257,23 +285,25 @@ function Containers.container(
     T = eltype(indices.prod)
     N = fieldcount(T)
     # The names are known only at run time; their number is known from the sets.
-    iva_names = NamedTuple{ntuple(i -> names[i]::Symbol, Val(N))}(sets)
+    # They are stored as values, so that no type is made from them.
+    iva_names = ntuple(i -> names[i]::Symbol, Val(N))
     # Inferred element type, folded at compile time (`Base.return_types` is
     # reflection at run time)
     V = Core.Compiler.return_type(f, T)
-    return IndexedVarArray{V,N,T}(
+    return IndexedVarArray{V,N,T,F,typeof(sets)}(
         f,
         Dictionary{T,V}(),
         iva_names,
+        sets,
         Vector{Dictionary}(undef, 2^N),
     )
 end
 
 function Base.firstindex(sa::IndexedVarArray, d)
-    return first(sort(sa.index_names[d]))
+    return first(sort(_index_set(sa, d)))
 end
 function Base.lastindex(sa::IndexedVarArray, d)
-    return last(sort(sa.index_names[d]))
+    return last(sort(_index_set(sa, d)))
 end
 
 function _parent_value(p::IndexedVarArray, k)

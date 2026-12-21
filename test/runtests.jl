@@ -765,3 +765,47 @@ end
         SV.set_cache_cutoff!(old_cutoff)
     end
 end
+
+@testset "Index names of IndexedVarArray as values" begin
+    (; cars, year) = testdata1(false)
+    m = Model()
+    @variable(m, x[c=cars, y=year]; container = IndexedVarArray)
+    # The fields have concrete types: no type is made from the names when the
+    # array is created
+    @test all(isconcretetype, fieldtypes(typeof(x)))
+    # The construction is inferred
+    f = (c, y) -> @variable(m)
+    indices = JuMP.Containers.vectorized_product(cars, year)
+    y = @inferred JuMP.Containers.container(
+        f,
+        indices,
+        IndexedVarArray,
+        Any[:c, :y],
+    )
+    @test y isa IndexedVarArray{VariableRef,2,Tuple{String,Int},typeof(f)}
+    @test all(isconcretetype, fieldtypes(typeof(y)))
+    @test SV._index_sets(y) === (cars, year)
+    @test y.index_names === (c = cars, y = year)
+    # The names as before: `index_names` is the `NamedTuple` of the index sets
+    @test x.index_names === (c = cars, y = year)
+    @test keys(x.index_names) == (:c, :y)
+    @test :index_names in propertynames(x)
+    @test firstindex(x, :y) == firstindex(x, 2) == minimum(year)
+    @test lastindex(x, :c) == lastindex(x, 1) == maximum(cars)
+    @test_throws Exception firstindex(x, :z)
+    # Without names (anonymous indices from the macro)
+    @variable(m, z[cars, year]; container = IndexedVarArray)
+    @test length(z.index_names) == 2
+    @test keys(z.index_names) == getfield(z, :names)
+    # The constructor with a `NamedTuple`
+    w = IndexedVarArray{VariableRef,2,Tuple{String,Int}}(
+        f,
+        Dictionary{Tuple{String,Int},VariableRef}(),
+        (c = cars, y = year),
+        Vector{Dictionary}(undef, 4),
+    )
+    @test w.index_names === x.index_names
+    insertvar!(w, first(cars), first(year))
+    @test length(w) == 1
+    @test_throws BoundsError insertvar!(w, "lotus", 2001)
+end
