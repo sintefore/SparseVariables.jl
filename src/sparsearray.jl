@@ -35,11 +35,14 @@ end
 
 Base.keys(sa::AbstractSparseArray) = keys(_data(sa))
 
+# The type shown in `summary` (and so in a `BoundsError`).
+_summary_type(sa::AbstractSparseArray) = typeof(sa)
+
 function Base.summary(io::IO, sa::AbstractSparseArray)
     num_entries = length(sa)
     return print(
         io,
-        typeof(sa),
+        _summary_type(sa),
         " with ",
         num_entries,
         isone(num_entries) ? " entry" : " entries",
@@ -48,20 +51,71 @@ end
 Base.length(sa::AbstractSparseArray) = length(_data(sa))
 Base.sum(sa::AbstractSparseArray) = sum(_data(sa))
 
+# Entries are printed as `{k = v, …}`, each key and value with its own `show`.
+# Written out instead of using Base's or Dictionaries' container printing, which
+# is not trim-safe (it reads `IOContext` keys and element types at run time).
+function _show_key(io::IO, k::Tuple)
+    print(io, '(')
+    _show_elems(io, k)
+    length(k) == 1 && print(io, ',')
+    return print(io, ')')
+end
+_show_key(io::IO, k) = _show_elem(io, k)
+_show_elems(::IO, ::Tuple{}) = nothing
+_show_elems(io::IO, k::Tuple{Any}) = _show_elem(io, first(k))
+function _show_elems(io::IO, k::Tuple)
+    _show_elem(io, first(k))
+    print(io, ", ")
+    return _show_elems(io, Base.tail(k))
+end
+_show_elem(io::IO, x) = show(io, x)
+# `show` of a Symbol or of a function (in a slice's mask) is not trim-safe
+_show_elem(io::IO, x::Symbol) = print(io, ':', x)
+_show_elem(io::IO, f::Function) = print(io, nameof(f))
+_show_elem(io::IO, ::Colon) = print(io, "Colon()")
+
+# Print the pairs `ps` (`n` of them) as `{k = v, …}` (`op`, `eq`, `cl`); if
+# `truncate` and more than 20, the first 10 and the last 10 on two lines with
+# `⋮` between them.
+function _show_entries(
+    io::IO,
+    ps,
+    n::Int,
+    truncate::Bool,
+    op::Char = '{',
+    eq::String = " = ",
+    cl::Char = '}',
+)
+    cut = truncate && n > 20
+    print(io, op)
+    for (i, (k, v)) in enumerate(ps)
+        cut && 10 < i <= n - 10 && continue
+        _show_key(io, k)
+        print(io, eq)
+        _show_elem(io, v)
+        if i == n
+            print(io, cl)
+        elseif cut && i == 10
+            print(io, cl, "\n ⋮\n", op)
+        else
+            print(io, ", ")
+        end
+    end
+    n == 0 && print(io, cl)
+    return
+end
+
 function Base.show(io::IO, ::MIME"text/plain", sa::AbstractSparseArray)
     summary(io, sa)
     if !iszero(length(_data(sa)))
         println(io, ":")
-        if length(_data(sa)) > 20
-            show(io, first(_data(sa), 10))
-            print(io, "\n ⋮\n")
-            show(io, last(_data(sa), 10))
-        else
-            show(io, sa)
-        end
+        _show_entries(io, pairs(_data(sa)), length(_data(sa)), true)
     end
+    return
 end
-Base.show(io::IO, sa::AbstractSparseArray) = show(io, _data(sa))
+function Base.show(io::IO, sa::AbstractSparseArray)
+    return _show_entries(io, pairs(_data(sa)), length(_data(sa)), false)
+end
 
 Base.eachindex(sa::AbstractSparseArray) = keys(_data(sa))
 

@@ -63,7 +63,22 @@ Filter iterable data `a` by tuple `pattern` by row, using generated function for
 See more straight-forward implementations `_select_rowwise` and `_select_colwise` for reference.
 """
 function _select_gen(a, pattern)
-    return filter(x -> _select_generated(pattern, x), a)
+    return _filter(x -> _select_generated(pattern, x), a)
+end
+
+# `filter`, but for `Indices` without Dictionaries' `insert!`, whose error
+# message prints the key (not trim-safe for every key type). The elements are
+# unique already; same result.
+_filter(pred::F, a) where {F} = filter(pred, a)
+function _filter(pred::F, a::Indices{I}) where {F,I}
+    return Indices{I}(I[x for x in a if pred(x)])
+end
+
+# As `collect(T, _select_gen(a, pattern))`, without the intermediate `Indices`
+# (its insertion error message prints the key, which `--trim` cannot compile for
+# every key type).
+function _select_keys(::Type{T}, a, pattern) where {T}
+    return T[x for x in a if _select_generated(pattern, x)]
 end
 
 """
@@ -83,8 +98,7 @@ _select_gen_perm(a, pat, (3,2,1)) # faster
 
 """
 function _select_gen_perm(a, pattern, perm)
-    p = Permutation(perm)
-    return filter(x -> _select_gen_permute(pattern, x, p), a)
+    return _filter(x -> _select_gen_permute(pattern, x, perm), a)
 end
 
 """
@@ -177,6 +191,25 @@ end
     return :($ex)
 end
 
+# The same with the permutation as a value (a tuple of positions): unrolled over
+# the steps and the positions, so that no type is made from the run-time values
+# of `perm` (as `Permutation(perm)` does, which `--trim` cannot compile).
+@generated function _select_gen_permute(
+    pat,
+    x,
+    perm::NTuple{N,Integer},
+) where {N}
+    ex = :(true)
+    for s in 1:N
+        step = :(throw(ArgumentError("not a permutation")))
+        for p in N:-1:1
+            step = :(perm[$s] == $p ? make_filter_fun(pat[$p])(x[$p]) : $step)
+        end
+        ex = :($ex && $step)
+    end
+    return ex
+end
+
 """
     select(dict, indices)
 Return subset of `dict` matching selection defined by indices
@@ -190,7 +223,11 @@ function select(dict, sh_pat::NamedTuple, names)
     return select(dict, pat, perm)
 end
 function select(dict::Dictionary, indices)
-    return getindices(dict, select(keys(dict), indices))
+    # As `getindices(dict, inds)` (which is this `map`), without its subset check
+    # and `getindex`, whose error messages print the keys (not trim-safe): the
+    # selected keys are keys of `dict`.
+    inds = select(keys(dict), indices)
+    return map(i -> gettokenvalue(dict, last(gettoken(dict, i))), inds)
 end
 select(dict, f::Function) = filter(f, dict)
 
@@ -201,23 +238,45 @@ end
 
 function _select_cached(sa, pat) end
 
-function permfromnames(names::NamedTuple, patnames)
-    perm = (names[i] for i in patnames)
-    rest = setdiff((1:length(names)), perm)
+# The positions of `patnames` in `names`, then the other positions in order. The
+# tuple lengths come from the types (the names of a NamedTuple are in its type).
+function permfromnames(
+    names::NamedTuple{NN},
+    patnames::NTuple{K,Symbol},
+) where {NN,K}
+    N = length(NN)
+    perm = ntuple(i -> Int(names[patnames[i]]), Val(K))
+    rest = ntuple(j -> _nth_missing(perm, N, j), Val(N - K))
     return (perm..., rest...)
 end
+function permfromnames(names::NamedTuple, patnames)
+    return permfromnames(names, Tuple(patnames))
+end
 
-function expand_shorthand(sh_pat, names)
-    pat = []
-    for n in propertynames(names)
-        if haskey(sh_pat, n)
-            push!(pat, sh_pat[n])
-        else
-            push!(pat, x -> true)
-        end
+# The `j`-th of `1:n` that is not in `perm`.
+function _nth_missing(perm, n, j)
+    for p in 1:n
+        p in perm && continue
+        j -= 1
+        j == 0 && return p
     end
-    perm = permfromnames(names, propertynames(sh_pat))
-    return tuple(pat...), perm
+    return throw(ArgumentError("not a permutation"))
+end
+
+_select_all(x) = true
+
+# The pattern for all `names` (`_select_all` for the ones not in `sh_pat`), and
+# the permutation. Generated from the names in the types.
+@generated function expand_shorthand(
+    sh_pat::NamedTuple{SN},
+    names::NamedTuple{NN},
+) where {SN,NN}
+    elems = [
+        n in SN ? :(getfield(sh_pat, $(QuoteNode(n)))) : :_select_all for
+        n in NN
+    ]
+    pat = Expr(:tuple, elems...)
+    return :(($pat, permfromnames(names, $SN)))
 end
 
 """
